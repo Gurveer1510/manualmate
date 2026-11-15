@@ -1,0 +1,5 @@
+# Use with compose.yaml when LLM_PROVIDER is groq or openrouter.
+services:
+  ollama:
+    mem_limit: 384m
+    cpus: 0.50

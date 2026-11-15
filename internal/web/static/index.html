@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#193c34" />
+    <meta
+      name="description"
+      content="A little less searching. Ask your appliance manuals, with answers linked to the source."
+    />
+    <title>ManualMate — Your home, understood.</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/app.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div id="boot" class="boot">
+      <span class="brand-mark">m.</span>
+      <p>Opening your workspace…</p>
+    </div>
+    <section id="login" class="login-screen" hidden>
+      <div class="login-art">
+        <a class="brand" href="/"
+          ><span class="brand-mark">m.</span>ManualMate</a
+        >
+        <div>
+          <span class="eyebrow">YOUR HOME, UNDERSTOOD.</span>
+          <h1>Goodbye,<br />manual hunt.</h1>
+          <p>
+            Everything your appliances came with.<br />Finally, a conversation
+            away.
+          </p>
+        </div>
+        <span class="login-foot">Less searching. More living.</span>
+      </div>
+      <div class="login-form-wrap">
+        <form id="login-form">
+          <span class="eyebrow">WELCOME HOME</span>
+          <h2>Your manuals.<br />Your workspace.</h2>
+          <p class="muted">Enter your workspace password to get started.</p>
+          <label for="password">Workspace password</label
+          ><input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+            required
+            maxlength="72"
+            placeholder="Enter your password"
+          />
+          <p id="login-error" class="field-error" role="alert"></p>
+          <button class="button primary" type="submit">
+            Open workspace <span aria-hidden="true">↗</span>
+          </button>
+          <p class="login-note">
+            Your password is set by the person hosting ManualMate.
+          </p>
+        </form>
+      </div>
+    </section>
+    <div id="app" class="app-shell" hidden>
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="/" id="brand-home"
+          ><span class="brand-mark">m.</span>ManualMate</a
+        >
+        <div class="workspace-label">
+          <span class="workspace-icon">H</span>
+          <div>My home<span>A little more in control</span></div>
+        </div>
+        <span class="nav-label">WORKSPACE</span>
+        <button id="nav-library" class="nav-item active">
+          <span data-icon="grid"></span>Your appliances
+          <span id="nav-count" class="nav-count">0</span>
+        </button>
+        <button id="nav-help" class="nav-item">
+          <span data-icon="book"></span>How it works
+          <span class="nav-arrow">↗</span>
+        </button>
+        <div id="sidebar-list" class="sidebar-list"></div>
+        <div class="sidebar-bottom">
+          <div class="quiet-card">
+            <span class="tiny-spark">✧</span
+            ><strong>A home for your how-tos.</strong>
+            <p>Add a manual once.<br />Find the answer whenever.</p>
+          </div>
+          <button id="logout" class="account">
+            <span class="avatar">H</span
+            ><span>Home workspace<small>Sign out</small></span
+            ><span data-icon="logout"></span>
+          </button>
+        </div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div class="breadcrumb">
+            <button
+              id="mobile-menu"
+              class="icon-button mobile-only"
+              aria-label="Toggle navigation"
+            >
+              <span data-icon="menu"></span></button
+            ><span data-icon="home"></span><span class="slash">/</span
+            ><button id="breadcrumb-home">My appliances</button
+            ><span id="breadcrumb-detail"></span>
+          </div>
+          <div id="provider-badge" class="provider-badge">
+            <span class="status-dot"></span>Workspace
+          </div>
+        </header>
+        <section id="library" class="library">
+          <div class="page-heading">
+            <div>
+              <span class="eyebrow">A CALMER KIND OF HOME TECH</span>
+              <h1>Your home, understood.</h1>
+              <p>Answers from your manuals. Minus the page flipping.</p>
+            </div>
+            <button class="button primary add-trigger">
+              <span data-icon="plus"></span>Add appliance
+            </button>
+          </div>
+          <div class="hero-strip">
+            <div class="hero-copy">
+              <span class="pill">MEET YOUR MANUAL'S NEW CHAPTER</span>
+              <h2>“What does this<br />button actually do?”</h2>
+              <p>
+                Ask the small questions. Solve the everyday mysteries.<br />Your
+                manual already has a lot to say.
+              </p>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <div class="art-orbit"></div>
+              <div class="manual-paper">
+                <span class="paper-logo">m.</span
+                ><span class="paper-title">OWNER'S<br />MANUAL</span><i></i
+                ><i></i><i class="short"></i>
+                <div class="paper-appliance"><span></span></div>
+                <span class="paper-bottom">THE ANSWERS ARE IN HERE.</span>
+              </div>
+              <div class="art-question">
+                How do I turn on quiet mode? <span>↗</span>
+              </div>
+              <div class="art-answer">
+                <span>✦</span>
+                <div>
+                  Let's check your manual.<small>Grounded in your guide.</small>
+                </div>
+              </div>
+              <span class="art-star">✳</span>
+            </div>
+          </div>
+          <div class="library-toolbar">
+            <div class="section-title">
+              <h2>My appliances</h2>
+              <span id="library-count">0</span>
+            </div>
+            <label class="search"
+              ><span data-icon="search"></span
+              ><input
+                id="search"
+                type="search"
+                placeholder="Find an appliance…"
+                aria-label="Find an appliance"
+            /></label>
+          </div>
+          <div id="appliance-grid" class="appliance-grid"></div>
+          <div id="empty-library" class="empty-library" hidden>
+            <div class="empty-icon" data-icon="book"></div>
+            <h3>Make yourself at home.</h3>
+            <p>
+              Add your first appliance and its manual.<br />We’ll turn the fine
+              print into a conversation.
+            </p>
+            <button class="button primary add-trigger">
+              <span data-icon="plus"></span>Add your first appliance</button
+            ><small>Text-based PDF or TXT · Up to 10 MB</small>
+          </div>
+          <div id="no-results" class="empty-library compact" hidden>
+            <h3>No appliances found.</h3>
+            <p>Try a different name or model.</p>
+          </div>
+          <div class="library-footer">
+            <span data-icon="shield"></span
+            ><span id="privacy-note">Your manuals stay in your workspace.</span
+            ><span class="footer-wordmark">Made for everyday “how?”</span>
+          </div>
+        </section>
+        <section id="appliance-view" class="appliance-view" hidden>
+          <div class="appliance-header">
+            <div class="appliance-heading">
+              <div id="detail-icon" class="appliance-symbol"></div>
+              <div>
+                <div class="detail-label">YOUR APPLIANCE</div>
+                <h1 id="detail-name"></h1>
+                <p id="detail-model"></p>
+              </div>
+            </div>
+            <div class="detail-actions">
+              <a
+                id="view-manual"
+                class="button secondary"
+                target="_blank"
+                rel="noopener"
+                ><span data-icon="book"></span>View manual</a
+              ><button id="new-chat" class="button secondary">
+                <span data-icon="plus"></span>New chat</button
+              ><button
+                id="delete-appliance"
+                class="icon-button danger"
+                aria-label="Delete appliance"
+              >
+                <span data-icon="trash"></span>
+              </button>
+            </div>
+          </div>
+          <div id="ingestion" class="ingestion" hidden></div>
+          <div id="chat-workspace" class="chat-workspace" hidden>
+            <div class="chat-meta">
+              <span
+                ><span class="status-dot"></span
+                ><span id="manual-meta">Manual ready</span></span
+              ><label
+                >Conversation
+                <select
+                  id="chat-select"
+                  aria-label="Choose a conversation"
+                ></select
+              ></label>
+            </div>
+            <div id="messages" class="messages" aria-live="polite"></div>
+            <div class="composer-wrap">
+              <div id="chat-error" class="chat-error" role="alert" hidden></div>
+              <form id="chat-form" class="composer">
+                <label class="sr-only" for="question"
+                  >Ask your appliance manual</label
+                ><textarea
+                  id="question"
+                  rows="1"
+                  maxlength="500"
+                  placeholder="Ask anything about this appliance…"
+                  required
+                ></textarea
+                ><button
+                  id="send"
+                  type="submit"
+                  class="send-button"
+                  aria-label="Send question"
+                >
+                  <span data-icon="arrow"></span>
+                </button>
+              </form>
+              <p class="composer-note">
+                Answers from this manual only. Check the sources before
+                following instructions.
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <dialog id="add-dialog" class="modal">
+      <form id="add-form">
+        <div class="modal-top">
+          <span class="eyebrow">ONE LESS MANUAL TO LOOK FOR</span
+          ><button
+            class="icon-button close-dialog"
+            type="button"
+            aria-label="Close"
+          >
+            <span data-icon="close"></span>
+          </button>
+        </div>
+        <h2>Add an appliance</h2>
+        <p class="muted">
+          Give it a name. Add its manual. We’ll take it from here.
+        </p>
+        <label for="appliance-name">Appliance name <span>*</span></label
+        ><input
+          id="appliance-name"
+          name="name"
+          placeholder="e.g. Kitchen coffee machine"
+          maxlength="80"
+          required
+        />
+        <div class="form-row">
+          <div>
+            <label for="appliance-model"
+              >Brand / model <span class="optional">optional</span></label
+            ><input
+              id="appliance-model"
+              name="model"
+              placeholder="e.g. Philips EP2220"
+              maxlength="80"
+            />
+          </div>
+          <div>
+            <label for="category">Category</label
+            ><select id="category" name="category">
+              <option value="kitchen">Kitchen</option>
+              <option value="laundry">Laundry</option>
+              <option value="climate">Climate</option>
+              <option value="cleaning">Cleaning</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+        </div>
+        <label for="manual-file">Owner’s manual <span>*</span></label
+        ><label id="dropzone" class="dropzone" for="manual-file"
+          ><span class="upload-icon" data-icon="upload"></span
+          ><strong id="file-title">Choose a file or drop it here</strong
+          ><span id="file-description"
+            >Text-based PDF (10 MB) or UTF-8 TXT (4 MB)</span
+          ><input
+            id="manual-file"
+            name="manual"
+            type="file"
+            accept=".pdf,.txt"
+            required
+        /></label>
+        <div class="upload-note">
+          <span data-icon="spark"></span
+          ><span
+            >We’ll read and index your manual, then open a fresh chat. Large
+            manuals may take a few minutes.</span
+          >
+        </div>
+        <p id="upload-error" class="field-error" role="alert"></p>
+        <div class="modal-actions">
+          <button class="button secondary close-dialog" type="button">
+            Cancel</button
+          ><button id="upload-submit" class="button primary" type="submit">
+            Add appliance <span data-icon="arrow"></span>
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="help-dialog" class="modal help-modal">
+      <div class="modal-top">
+        <span class="eyebrow">FROM FINE PRINT TO CLEAR ANSWERS</span
+        ><button class="icon-button close-dialog" aria-label="Close">
+          <span data-icon="close"></span>
+        </button>
+      </div>
+      <h2>A manual you can talk to.</h2>
+      <div class="help-step">
+        <span>01</span>
+        <div>
+          <h3>Add your appliance</h3>
+          <p>
+            Upload a text-based PDF or TXT manual. Scanned pages need OCR before
+            uploading.
+          </p>
+        </div>
+      </div>
+      <div class="help-step">
+        <span>02</span>
+        <div>
+          <h3>We make it searchable</h3>
+          <p>
+            The server splits the manual into overlapping passages and indexes
+            them with a small local embedding model.
+          </p>
+        </div>
+      </div>
+      <div class="help-step">
+        <span>03</span>
+        <div>
+          <h3>Ask. Read. Check the source.</h3>
+          <p>
+            A new chat opens once indexing finishes. Each question searches only
+            this appliance’s manual. Source cards link to the original PDF page.
+          </p>
+        </div>
+      </div>
+      <div class="help-note">
+        <strong>Your workspace</strong>
+        <p id="help-provider"></p>
+        <p>
+          A shared household workspace: everyone with its password can see all
+          appliances and chats. It is not a separate account for each person.
+        </p>
+      </div>
+    </dialog>
+    <dialog id="delete-dialog" class="modal small-modal">
+      <h2>Remove this appliance?</h2>
+      <p class="muted">
+        Its manual, indexed passages, and conversations will be permanently
+        deleted.
+      </p>
+      <div class="modal-actions">
+        <button class="button secondary close-dialog">Keep appliance</button
+        ><button id="confirm-delete" class="button destructive">
+          Remove appliance
+        </button>
+      </div>
+    </dialog>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </body>
+</html>

@@ -1,0 +1,22 @@
+FICTIONAL TRAINING MANUAL — Linden C1 Coffee Machine
+This is a made-up appliance for testing ManualMate, not instructions for a real product.
+
+Before first use
+Rinse the removable water tank with clean water. Fill it to the MAX line and fit it firmly. Place a cup beneath the spout. Press the Rinse button once. The first rinse takes about one minute.
+
+Quiet mode
+Hold the Quiet button for three seconds to enable Quiet Mode. The moon indicator will turn on. Hold the Quiet button again for three seconds to turn Quiet Mode off.
+
+Display brightness
+Press the Display button twice to change display brightness. Each double press cycles between low, medium, and high brightness.
+
+Cleaning
+Switch off the machine, unplug it, and allow it to cool before cleaning. Empty the drip tray daily. Wash the tray with warm water and mild dish soap. Do not immerse the machine in water. Wipe the exterior with a damp cloth.
+
+Error E04
+E04 means the water tank is not seated correctly. Switch the machine off. Remove and refit the water tank, then switch the machine on. If E04 persists, contact the manufacturer. Do not open the machine casing.
+
+Descaling
+When the descale light illuminates, use the descaling solution specified by the manufacturer. Follow the instructions on that solution. Never use vinegar in this fictional machine.
+
+This manual does not describe Wi-Fi setup, mobile apps, Bluetooth pairing, factory resets, or replacement wiring.
