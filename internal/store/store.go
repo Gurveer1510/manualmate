@@ -22,6 +22,9 @@ var schema string
 //go:embed migrations/001_manual_files.sql
 var manualFilesMigration string
 
+//go:embed migrations/002_accounts.sql
+var accountsMigration string
+
 type Store struct{ DB *pgxpool.Pool }
 
 var ErrNotFound = pgx.ErrNoRows
@@ -55,7 +58,7 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		return nil, err
 	}
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(7712401)"); err == nil {
-		_, err = tx.Exec(ctx, schema+"\n"+manualFilesMigration)
+		_, err = tx.Exec(ctx, schema+"\n"+manualFilesMigration+"\n"+accountsMigration)
 	}
 	if err == nil {
 		err = tx.Commit(ctx)
@@ -75,8 +78,8 @@ func scanAppliance(row pgx.Row) (a domain.Appliance, err error) {
 	err = row.Scan(&a.ID, &a.Name, &a.Model, &a.Category, &a.Filename, &a.Filepath, &a.Status, &a.Stage, &a.Error, &a.Pages, &a.Chunks, &a.Progress, &a.EmbeddingModel, &a.CreatedAt)
 	return
 }
-func (s *Store) List(ctx context.Context) ([]domain.Appliance, error) {
-	rows, err := s.DB.Query(ctx, "SELECT "+applianceColumns+" FROM appliances ORDER BY created_at DESC")
+func (s *Store) List(ctx context.Context, username string) ([]domain.Appliance, error) {
+	rows, err := s.DB.Query(ctx, "SELECT "+applianceColumns+" FROM appliances WHERE username=$1 ORDER BY created_at DESC", username)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +97,11 @@ func (s *Store) List(ctx context.Context) ([]domain.Appliance, error) {
 func (s *Store) Appliance(ctx context.Context, id string) (domain.Appliance, error) {
 	return scanAppliance(s.DB.QueryRow(ctx, "SELECT "+applianceColumns+" FROM appliances WHERE id=$1", id))
 }
-func (s *Store) Create(ctx context.Context, a domain.Appliance, content []byte) error {
+func (s *Store) OwnedAppliance(ctx context.Context, username, id string) (domain.Appliance, error) {
+	return scanAppliance(s.DB.QueryRow(ctx, "SELECT "+applianceColumns+" FROM appliances WHERE id=$1 AND username=$2", id, username))
+}
+
+func (s *Store) Create(ctx context.Context, username string, a domain.Appliance, content []byte) error {
 	// Serialize the storage quota check with uploads.
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -105,13 +112,13 @@ func (s *Store) Create(ctx context.Context, a domain.Appliance, content []byte) 
 		return err
 	}
 	var count int
-	if err = tx.QueryRow(ctx, "SELECT count(*) FROM appliances").Scan(&count); err != nil {
+	if err = tx.QueryRow(ctx, "SELECT count(*) FROM appliances WHERE username=$1", username).Scan(&count); err != nil {
 		return err
 	}
 	if count >= 100 {
 		return errors.New("workspace limit is 100 appliances; remove an unused appliance first")
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO appliances (id,name,model,category,filename,filepath,embedding_model) VALUES ($1,$2,$3,$4,$5,$6,$7)`, a.ID, a.Name, a.Model, a.Category, a.Filename, a.Filepath, a.EmbeddingModel)
+	_, err = tx.Exec(ctx, `INSERT INTO appliances (id,name,model,category,filename,filepath,embedding_model,username) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, a.ID, a.Name, a.Model, a.Category, a.Filename, a.Filepath, a.EmbeddingModel, username)
 	if err != nil {
 		return err
 	}
@@ -134,8 +141,8 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	}
 	return err
 }
-func (s *Store) Retry(ctx context.Context, id string) error {
-	tag, err := s.DB.Exec(ctx, `UPDATE appliances SET status='queued',stage='Waiting to read your manual',error='',progress=0 WHERE id=$1 AND status='failed'`, id)
+func (s *Store) Retry(ctx context.Context, username, id string) error {
+	tag, err := s.DB.Exec(ctx, `UPDATE appliances SET status='queued',stage='Waiting to read your manual',error='',progress=0 WHERE id=$1 AND username=$2 AND status='failed'`, id, username)
 	if err == nil && tag.RowsAffected() == 0 {
 		return errors.New("only failed imports can be retried")
 	}
@@ -243,14 +250,14 @@ func (s *Store) Chats(ctx context.Context, id string) ([]domain.Chat, error) {
 	}
 	return items, rows.Err()
 }
-func (s *Store) NewChat(ctx context.Context, id string) (domain.Chat, error) {
+func (s *Store) NewChat(ctx context.Context, username, id string) (domain.Chat, error) {
 	c := domain.Chat{ID: ID(), ApplianceID: id, Title: "New chat"}
-	err := s.DB.QueryRow(ctx, `INSERT INTO chats(id,appliance_id) SELECT $1,id FROM appliances WHERE id=$2 AND status='ready' RETURNING created_at`, c.ID, id).Scan(&c.CreatedAt)
+	err := s.DB.QueryRow(ctx, `INSERT INTO chats(id,appliance_id) SELECT $1,id FROM appliances WHERE id=$2 AND username=$3 AND status='ready' RETURNING created_at`, c.ID, id, username).Scan(&c.CreatedAt)
 	return c, err
 }
-func (s *Store) Chat(ctx context.Context, id string) (domain.Chat, error) {
+func (s *Store) OwnedChat(ctx context.Context, username, id string) (domain.Chat, error) {
 	var c domain.Chat
-	err := s.DB.QueryRow(ctx, `SELECT id,appliance_id,title,created_at FROM chats WHERE id=$1`, id).Scan(&c.ID, &c.ApplianceID, &c.Title, &c.CreatedAt)
+	err := s.DB.QueryRow(ctx, `SELECT id,appliance_id,title,created_at FROM chats WHERE id=$1 AND EXISTS (SELECT 1 FROM appliances WHERE appliances.id=chats.appliance_id AND username=$2)`, id, username).Scan(&c.ID, &c.ApplianceID, &c.Title, &c.CreatedAt)
 	return c, err
 }
 func (s *Store) Messages(ctx context.Context, id string) ([]domain.Message, error) {

@@ -14,7 +14,7 @@ export async function onRequest({ request, env }) {
   upstream.pathname = incoming.pathname;
   upstream.search = incoming.search;
   const headers = new Headers();
-  for (const name of ["Origin", "Content-Type", "Range", "If-Range", "If-Modified-Since"]) {
+  for (const name of ["Origin", "Content-Type", "Range", "If-Range", "If-Modified-Since", "X-ManualMate-User"]) {
     if (request.headers.has(name)) headers.set(name, request.headers.get(name));
   }
   const session = (request.headers.get("Cookie") || "").split(";")

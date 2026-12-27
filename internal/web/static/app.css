@@ -1546,9 +1546,29 @@ textarea {
   margin-top: 18px;
   justify-content: space-between;
 }
+#username {
+  margin-bottom: 18px;
+}
+#account-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+#switch-auth {
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 6px;
+}
 .login-note {
-  font-size: 10px;
-  color: #a1ab98;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
   line-height: 1.8;
   margin-top: 20px;
 }

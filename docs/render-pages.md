@@ -13,7 +13,7 @@ In Render, select **New → Blueprint**, connect the GitHub repo and choose the 
 | Render variable | Value |
 | --- | --- |
 | `DATABASE_URL` | Direct Neon URL from step 1 |
-| `APP_PASSWORD` | A private shared workspace password, 12–72 bytes |
+| `APP_PASSWORD` | Password for the reserved `owner` account, 12–72 bytes |
 | `CLOUDFLARE_ACCOUNT_ID` | The account that will run Workers AI |
 | `CLOUDFLARE_API_TOKEN` | Token scoped to that account with Workers AI permission to run inference (use Cloudflare's **Workers AI** API token template) |
 | `GROQ_API_KEY` | Key from your Groq Free project |
@@ -41,10 +41,10 @@ In the Pages project open **Custom domains → Set up a custom domain** and add 
 ## 4. Verify the deployed flow
 
 1. Visit `https://manualmate.gurveer.work/api/status` in a signed-out browser. A JSON 401 confirms the Pages Function reaches the private API.
-2. Sign in and upload the bundled `examples/coffee-machine.txt`. When it is ready, ask “How do I enable quiet mode?” Open the cited original.
+2. Create an account and upload the bundled `examples/coffee-machine.txt`. When it is ready, ask “How do I enable quiet mode?” Open the cited original.
 3. Upload a text-based PDF, ask a question about a later page, and open the page link. Restart the Render service, reload the chat, and reopen the same link. Both the bytes and the conversation should survive.
 
-**Cost and access.** A small demo can run for ₹0 within all providers' free allowances. Render Free sleeps after 15 minutes without inbound traffic. The first API request may take about a minute to wake it. A Pages Function invocation counts against the Workers allowance. Database storage includes originals, passages, vectors and messages. Check usage in each account. Everyone with `APP_PASSWORD` can read, upload and delete manuals in the shared library. [Render Free](https://render.com/docs/free) · [Neon plans](https://neon.com/docs/introduction/plans) · [Workers AI allowance](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+**Cost and access.** A small demo can run for ₹0 within all providers' free allowances. Render Free sleeps after 15 minutes without inbound traffic. The first API request may take about a minute to wake it. A Pages Function invocation counts against the Workers allowance. Database storage includes originals, passages, vectors and messages. Check usage in each account. Visitors can create their own accounts. Sign in as `owner` with `APP_PASSWORD` to access any pre-upgrade uploads and chats. All accounts share the hosting and AI allowances. [Render Free](https://render.com/docs/free) · [Neon plans](https://neon.com/docs/introduction/plans) · [Workers AI allowance](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 
 ## Move an existing Compose library
 

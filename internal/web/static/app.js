@@ -71,6 +71,7 @@ async function api(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (options.body && !(options.body instanceof FormData))
     headers.set("Content-Type", "application/json");
+  if (state.status?.username) headers.set("X-ManualMate-User", state.status.username);
   const response = await fetch(`/api${path}`, {
     ...options,
     headers,
@@ -80,7 +81,7 @@ async function api(path, options = {}) {
     .json()
     .catch(() => ({ error: "The server returned an unreadable response." }));
   if (!response.ok) {
-    if (response.status === 401 && path !== "/login") showLogin();
+    if (response.status === 401 && state.status) location.replace(location.pathname);
     throw new Error(data.error || "Could not complete this request.");
   }
   return data;
@@ -97,6 +98,8 @@ function showLogin() {
 async function start() {
   try {
     state.status = await api("/status");
+    $("#account-name").textContent = state.status.username;
+    $("#logout .avatar").textContent = state.status.username[0].toUpperCase();
     $("#login").hidden = true;
     $("#boot").hidden = true;
     $("#app").hidden = false;
@@ -394,28 +397,58 @@ document.addEventListener("click", async (event) => {
   }
 });
 
+let registering = true;
+$("#switch-auth").addEventListener("click", () => {
+  registering = !registering;
+  $("#auth-title").textContent = registering ? "Create your account" : "Welcome back";
+  $("#auth-copy").textContent = registering
+    ? "Keep your manuals and chats in a private library."
+    : "Sign in to open your manuals and pick up your chats.";
+  $("#auth-submit").textContent = registering ? "Create account" : "Sign in";
+  $("#auth-prompt").textContent = registering ? "Already have an account?" : "New to ManualMate?";
+  $("#switch-auth").textContent = registering ? "Sign in" : "Create account";
+  $("#username").placeholder = registering ? "Choose a username" : "Enter your username";
+  $("#password").autocomplete = registering ? "new-password" : "current-password";
+  $("#password").placeholder = registering ? "At least 12 characters" : "Enter your password";
+  $("#password").minLength = registering ? 12 : 1;
+  $("#password").value = "";
+  $("#login-error").textContent = "";
+  $("#username").focus();
+});
+
+// Clear stale library and chat data when another tab changes accounts.
+const sessions = new BroadcastChannel("manualmate-accounts");
+sessions.onmessage = () => location.replace(location.pathname);
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});
+
 $("#login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = event.submitter;
+  const button = event.currentTarget.querySelector("button[type=submit]");
   button.disabled = true;
+  $("#switch-auth").disabled = true;
   $("#login-error").textContent = "";
   try {
-    await api("/login", {
+    await api(registering ? "/register" : "/login", {
       method: "POST",
-      body: JSON.stringify({ password: $("#password").value }),
+      body: JSON.stringify({ username: $("#username").value, password: $("#password").value }),
     });
     $("#password").value = "";
+    sessions.postMessage("signed-in");
     await start();
   } catch (error) {
     $("#login-error").textContent = error.message;
   } finally {
+    $("#switch-auth").disabled = false;
     button.disabled = false;
   }
 });
 $("#logout").addEventListener("click", async () => {
   try {
     await api("/logout", { method: "POST" });
-    showLogin();
+    sessions.postMessage("signed-out");
+    location.replace(location.pathname);
   } catch (error) {
     toast(error.message);
   }

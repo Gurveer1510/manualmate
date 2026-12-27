@@ -107,6 +107,7 @@ func testUploadToChat(t *testing.T, storage string, pdf bool) {
 	}))
 	defer model.Close()
 	c := config.Config{Password: "integration-test-password", SessionSecret: strings.Repeat("s", 32), Origin: "https://manualmate.test", UploadDir: t.TempDir(), OllamaURL: model.URL, Provider: "ollama", EmbedModel: "all-minilm:22m", ChatModel: "test-model"}
+	c.SecureCookies = true
 	c.ManualStorage = storage
 	if storage == "postgres" {
 		c.EmbedProvider, c.EmbedModel = "cloudflare", config.CloudflareModel
@@ -145,11 +146,37 @@ func testUploadToChat(t *testing.T, storage string, pdf bool) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	login := request("POST", "/api/login", strings.NewReader(`{"password":"integration-test-password"}`), nil, "application/json")
+	login := request("POST", "/api/login", strings.NewReader(`{"username":"owner","password":"integration-test-password"}`), nil, "application/json")
 	if login.Code != 200 {
 		t.Fatalf("login: %d %s", login.Code, login.Body)
 	}
 	cookie := login.Result().Cookies()[0]
+	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
+		t.Fatal("insecure cookie")
+	}
+	credentials := `{"username":"Alice","password":"unique-test-password"}`
+	register := func(data string) *httptest.ResponseRecorder {
+		return request("POST", "/api/register", strings.NewReader(data), nil, "application/json")
+	}
+	if register(`{"username":"OWNER","password":"another-secret"}`).Code != 409 {
+		t.Fatal("owner was claimable")
+	}
+	first := register(credentials)
+	if first.Code != 200 {
+		t.Fatal(first.Code, first.Body)
+	}
+	if register(strings.ToLower(credentials)).Code != 409 {
+		t.Fatal("duplicate name accepted")
+	}
+	guest := first.Result().Cookies()[0]
+	tampered := *guest
+	tampered.Value += "a"
+	if request("GET", "/api/status", nil, &tampered, "").Code != 401 {
+		t.Fatal("altered session accepted")
+	}
+	if request("POST", "/api/login", strings.NewReader(`{"username":"alice","password":"incorrect"}`), nil, "").Code != 401 {
+		t.Fatal("wrong password accepted")
+	}
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	_ = form.WriteField("name", "Integration coffee maker")
@@ -210,6 +237,34 @@ func testUploadToChat(t *testing.T, storage string, pdf bool) {
 	}
 	if len(history) != 2 || len(history[1].Sources) != 1 || history[1].Sources[0].Page != wantPage {
 		t.Fatalf("bad sourced answer: %#v", history)
+	}
+	appliancePath := "/api/appliances/" + a.ID
+	messagePath := "/api/chats/" + chats[0].ID + "/messages"
+	if got := request("GET", "/api/appliances", nil, guest, ""); strings.TrimSpace(got.Body.String()) != "[]" {
+		t.Fatal("another user's library was visible", got.Code)
+	}
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{"GET", appliancePath + "/manual", "", 404},
+		{"GET", appliancePath + "/chats", "", 404},
+		{"POST", appliancePath + "/chats", "", 404},
+		{"POST", appliancePath + "/retry", "", 409},
+		{"GET", messagePath, "", 404},
+		{"POST", messagePath, `{"question":"Quiet mode?"}`, 404},
+		{"DELETE", appliancePath, "", 404},
+	} {
+		if got := request(tc.method, tc.path, strings.NewReader(tc.body), guest, ""); got.Code != tc.want {
+			t.Errorf("%s %s: %d", tc.method, tc.path, got.Code)
+		}
+	}
+	if request("POST", "/api/logout", nil, guest, "").Code != 200 || request("GET", "/api/status", nil, guest, "").Code != 401 {
+		t.Fatal("logout did not revoke session")
+	}
+	relogin := request("POST", "/api/login", strings.NewReader(credentials), nil, "")
+	if relogin.Code != 200 {
+		t.Fatal("account login failed", relogin.Body)
 	}
 	manual := request("GET", fmt.Sprintf("/api/appliances/%s/manual", a.ID), nil, cookie, "")
 	if manual.Code != 200 || !bytes.Equal(manual.Body.Bytes(), original) {

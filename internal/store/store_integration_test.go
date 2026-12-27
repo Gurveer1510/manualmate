@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5"
 	"os"
 	"testing"
 
@@ -26,7 +27,7 @@ func TestDatabaseLifecycle(t *testing.T) {
 	b.ID = ID()
 	b.Name = "Different appliance"
 	for _, item := range []domain.Appliance{a, b} {
-		if err = s.Create(ctx, item, nil); err != nil {
+		if err = s.Create(ctx, "owner", item, nil); err != nil {
 			t.Fatal(err)
 		}
 		defer s.Delete(ctx, item.ID)
@@ -64,5 +65,47 @@ func TestDatabaseLifecycle(t *testing.T) {
 	var remaining int
 	if err = s.DB.QueryRow(ctx, "SELECT count(*) FROM chunks WHERE appliance_id=$1", a.ID).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatal("chunks not cascaded")
+	}
+}
+
+func TestUpgradeSharedLibrary(t *testing.T) {
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("set TEST_DATABASE_URL for migration test")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	// Re-run the upgrade against an isolated copy of the old schema and
+	// existing data, simulating both the first deployment and a restart.
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	schemaName := "upgrade_" + ID()
+	if _, err = tx.Exec(ctx, "CREATE SCHEMA "+schemaName+"; SET LOCAL search_path TO "+schemaName+",public;"+schema+"\n"+manualFilesMigration); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO appliances(id,name,filename,filepath,embedding_model) VALUES ('legacy','Oven','oven.pdf','','old');
+		INSERT INTO manual_files(appliance_id,content) VALUES('legacy','original');
+		INSERT INTO chats(id,appliance_id) VALUES ('prior','legacy');
+		INSERT INTO messages(chat_id,role,content) VALUES ('prior','user','Existing question')`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err = tx.Exec(ctx, accountsMigration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var owner, body, question string
+	err = tx.QueryRow(ctx, `SELECT username, convert_from(f.content,'UTF8'),m.content FROM appliances a
+		JOIN manual_files f ON f.appliance_id=a.id
+		JOIN chats c ON c.appliance_id=a.id JOIN messages m ON m.chat_id=c.id WHERE a.id='legacy'`).Scan(&owner, &body, &question)
+	if err != nil || owner != "owner" || body != "original" || question != "Existing question" {
+		t.Fatal("legacy data not preserved", err)
 	}
 }
