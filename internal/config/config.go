@@ -12,17 +12,41 @@ type Config struct {
 	Addr, DatabaseURL, UploadDir, Password, SessionSecret, Origin        string
 	OllamaURL, EmbedModel, ChatModel, Provider, APIKey, APIURL, APIModel string
 	SecureCookies                                                        bool
+	EmbedProvider, CloudflareAccountID, CloudflareToken, ManualStorage   string
+}
+
+const CloudflareModel = "@cf/baai/bge-small-en-v1.5"
+
+func Address() string {
+	return env("ADDR", ":"+env("PORT", "8080"))
 }
 
 func Load() (Config, error) {
 	c := Config{
-		Addr: env("ADDR", ":8080"), DatabaseURL: os.Getenv("DATABASE_URL"),
+		Addr: Address(), DatabaseURL: os.Getenv("DATABASE_URL"),
 		UploadDir: env("UPLOAD_DIR", "./data/uploads"), Password: os.Getenv("APP_PASSWORD"),
 		SessionSecret: os.Getenv("SESSION_SECRET"), Origin: strings.TrimRight(env("APP_ORIGIN", "http://localhost:8080"), "/"),
-		OllamaURL:  strings.TrimRight(env("OLLAMA_URL", "http://localhost:11434"), "/"),
-		EmbedModel: env("EMBED_MODEL", "all-minilm:22m"), ChatModel: env("CHAT_MODEL", "qwen2.5:0.5b-instruct-q4_K_M"),
-		Provider: env("LLM_PROVIDER", "ollama"), APIKey: os.Getenv("LLM_API_KEY"),
+		OllamaURL:     strings.TrimRight(env("OLLAMA_URL", "http://localhost:11434"), "/"),
+		EmbedProvider: env("EMBED_PROVIDER", "ollama"), ChatModel: env("CHAT_MODEL", "qwen2.5:0.5b-instruct-q4_K_M"),
+		ManualStorage: env("MANUAL_STORAGE", "filesystem"),
+		Provider:      env("LLM_PROVIDER", "ollama"), APIKey: os.Getenv("LLM_API_KEY"),
 		APIModel: os.Getenv("LLM_API_MODEL"), APIURL: strings.TrimRight(os.Getenv("LLM_API_URL"), "/"),
+	}
+	switch c.EmbedProvider {
+	case "ollama":
+		c.EmbedModel = env("EMBED_MODEL", "all-minilm:22m")
+	case "cloudflare":
+		c.EmbedModel = CloudflareModel
+		c.CloudflareAccountID = os.Getenv("CLOUDFLARE_ACCOUNT_ID")
+		c.CloudflareToken = os.Getenv("CLOUDFLARE_API_TOKEN")
+		if c.CloudflareAccountID == "" || c.CloudflareToken == "" {
+			return c, errors.New("Cloudflare embeddings require CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN")
+		}
+	default:
+		return c, errors.New("EMBED_PROVIDER must be ollama or cloudflare")
+	}
+	if c.ManualStorage != "filesystem" && c.ManualStorage != "postgres" {
+		return c, errors.New("MANUAL_STORAGE must be filesystem or postgres")
 	}
 	c.SecureCookies, _ = strconv.ParseBool(env("COOKIE_SECURE", "false"))
 	if c.DatabaseURL == "" || len(c.Password) < 12 || len(c.SessionSecret) < 32 {

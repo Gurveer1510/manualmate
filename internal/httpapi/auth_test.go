@@ -11,7 +11,7 @@ import (
 
 func testServer(t *testing.T) *Server {
 	t.Helper()
-	s, err := New(config.Config{Password: "test-password-only", SessionSecret: strings.Repeat("x", 32), Origin: "https://manualmate.test", SecureCookies: true}, nil, nil, make(chan struct{}, 1))
+	s, err := New(config.Config{Password: "test-password-only", SessionSecret: strings.Repeat("x", 32), Origin: "https://manualmate.test", SecureCookies: true}, nil, nil, make(chan struct{}, 1), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

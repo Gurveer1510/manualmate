@@ -26,7 +26,7 @@ func TestDatabaseLifecycle(t *testing.T) {
 	b.ID = ID()
 	b.Name = "Different appliance"
 	for _, item := range []domain.Appliance{a, b} {
-		if err = s.Create(ctx, item); err != nil {
+		if err = s.Create(ctx, item, nil); err != nil {
 			t.Fatal(err)
 		}
 		defer s.Delete(ctx, item.ID)

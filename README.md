@@ -2,14 +2,16 @@
 
 A small, self-hosted home for appliance manuals. Add an appliance and its manual; ManualMate indexes the pages and opens a new chat when ingestion finishes. Ask questions, inspect the supporting passages, and open the original page.
 
-Built for a **2 vCPU / 4 GB RAM Ubuntu VPS that also hosts another project**. Go serves the frontend and API from one binary. PostgreSQL handles records and vectors. Ollama handles local embeddings and optional local chat. No Node process, Redis, Python service, or paid embedding API is required in production.
+Deploy the frontend on Cloudflare Pages at `manualmate.gurveer.work` and the Go API on Render Free, with Neon for storage, Cloudflare Workers AI for embeddings and Groq for chat. Follow the [Render and Pages deployment guide](docs/render-pages.md).
+
+For self-hosting, Go serves the frontend and API from one binary. Docker Compose provides PostgreSQL and Ollama for local embeddings and optional local chat.
 
 ## What is included
 
 - Responsive appliance library, search, categories, and drag-and-drop PDF/TXT uploads.
 - Durable ingestion queue, progress, retry, restart recovery, and automatic first chat.
 - Per-appliance chat histories, additional conversations, source excerpts, and physical PDF page links.
-- Page-preserving overlapping chunks, local embeddings, appliance-scoped vector + keyword retrieval, and grounded prompting.
+- Page-preserving overlapping chunks, 384-dimensional embeddings, appliance-scoped vector + keyword retrieval, and grounded prompting.
 - Password-protected shared workspace, signed HttpOnly sessions, origin checks, bounded uploads, and private database/model ports.
 - Docker Compose, optional Caddy HTTPS, memory/CPU limits, backups, tests, and CI.
 
@@ -62,7 +64,7 @@ The app listens on loopback port 8080, PostgreSQL on 54329, and Ollama on 11434.
 
 ## Choose chat mode
 
-Embeddings always run locally with **all-minilm:22m** (384 dimensions). Its model download is about 46 MB. The default local chat model is **qwen2.5:0.5b-instruct-q4_K_M**, about 398 MB. Both default model families use Apache 2.0 licenses. Model file size is not runtime RAM usage. See [MiniLM](https://ollama.com/library/all-minilm:22m), [Qwen](https://ollama.com/library/qwen2.5:0.5b-instruct-q4_K_M), and the upstream [MiniLM model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) and [Qwen model card](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct).
+In the self-hosted defaults, embeddings run locally with **all-minilm:22m** (384 dimensions). Its model download is about 46 MB. The default local chat model is **qwen2.5:0.5b-instruct-q4_K_M**, about 398 MB. Both default model families use Apache 2.0 licenses. Model file size is not runtime RAM usage. See [MiniLM](https://ollama.com/library/all-minilm:22m), [Qwen](https://ollama.com/library/qwen2.5:0.5b-instruct-q4_K_M), and the upstream [MiniLM model card](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) and [Qwen model card](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct).
 
 ### A. Fully local, no account or API credits
 
@@ -108,7 +110,7 @@ Replace the model placeholder with an actual model from the [current free catalo
 
 Use `compose.hosted.yaml` only with `groq` or `openrouter`. It reduces Ollama's cap because only the embedding model is needed. No local chat model is pulled on a fresh hosted-mode installation. If switching back to local chat, omit the hosted override and run `docker compose up -d --build` again.
 
-**Data flow in hosted mode:** the provider receives the question, at most one preceding question for a short follow-up, and up to three retrieved passages. Original files, the full manual, and embeddings stay on your VPS. API keys remain server-side. The UI indicates whether chat is local or hosted. Rate-limit and provider errors appear in the chat; there is no paid or cross-provider fallback.
+**Self-hosted Compose with hosted chat.** the provider receives the question, at most one preceding question for a short follow-up, and up to three retrieved passages. Original files, the full manual, and embeddings stay on your VPS. API keys remain server-side. The UI indicates whether chat is local or hosted. Rate-limit and provider errors appear in the chat; there is no paid or cross-provider fallback.
 
 ## Resource budget
 
@@ -172,14 +174,14 @@ flowchart LR
   A[Add appliance + manual] --> B[Save file + queued appliance]
   B --> C[Extract text per page]
   C --> D[Overlapping passages]
-  D --> E[MiniLM embeddings]
+  D --> E[Configured embeddings]
   E --> F[PostgreSQL + pgvector]
   F --> G[Commit ready state + first chat]
 ```
 
 ```mermaid
 flowchart LR
-  Q[Question in appliance chat] --> E[Local query embedding]
+  Q[Question in appliance chat] --> E[Query embedding]
   E --> V[Scoped cosine search]
   Q --> K[Scoped keyword search]
   V --> R[Merge rankings: top 3 passages]
@@ -191,7 +193,7 @@ flowchart LR
 
 Chunks never cross physical pages. Windows are at most 650 Unicode characters with about 90 characters of overlap, adjusted at word boundaries. TXT form-feed characters can separate pages; ordinary TXT files are one page. Retrieval combines exact cosine similarity and PostgreSQL full-text search using reciprocal rank fusion. The 0.20 vector candidate floor is a heuristic, not a confidence percentage. Keyword matches also qualify. The model is asked to abstain if passages do not answer the question.
 
-Each retrieval query filters by `appliance_id` **before** ranking. There is no memory-heavy ANN index at this size. Embedding identity is stored per appliance; mismatched models require re-upload/reindexing. The schema is fixed at 384 dimensions. Changing to a differently sized embedding model requires a database migration and rebuilding all vectors; changing just the chat model does not.
+Each retrieval query filters by `appliance_id` **before** ranking. There is no memory-heavy ANN index at this size. Embedding identity is stored per appliance; the worker reindexes originals when the configured model changes. The schema is fixed at 384 dimensions. Changing to a differently sized embedding model requires a database migration and rebuilding all vectors; changing just the chat model does not.
 
 Short follow-ups beginning with phrases like “and” or “what about” include the previous user question. This is intentionally bounded conversational context, not a separate LLM rewrite step or unlimited history window. Explicit, self-contained questions work best.
 
@@ -204,7 +206,7 @@ internal/domain/       shared data shapes
 internal/httpapi/      routes, sessions, uploads, chat orchestration
 internal/ingest/       durable single-worker indexing pipeline
 internal/rag/          PDF/TXT extraction and page-aware chunking
-internal/ai/           Ollama embeddings + local/hosted chat adapters
+internal/ai/           Ollama / Cloudflare embeddings and chat adapters
 internal/store/        SQL persistence, hybrid retrieval, schema
 internal/web/static/   vanilla HTML, CSS, JavaScript
 deploy/                HTTPS reverse proxy
@@ -212,7 +214,7 @@ scripts/               setup and consistent backups
 examples/              fictional manual for smoke testing
 ```
 
-The browser is dependency-free. Go embeds the frontend, so rebuild/restart after changing static files. Source comments explain constraints and intent; behavior stays in small packages. SQL remains visible rather than hidden behind an ORM. There is one initial idempotent schema; subsequent schema changes should be added as explicit, versioned migrations before upgrading an existing deployment.
+The browser is dependency-free. Go embeds the frontend, so rebuild/restart after changing static files. Source comments explain constraints and intent; behavior stays in small packages. SQL remains visible rather than hidden behind an ORM. Startup applies the base schema and idempotent SQL migrations in one transaction.
 
 For native development, install Go 1.26.10+, PostgreSQL with pgvector, Ollama, and Poppler (`pdftotext`). Copy `.env.example` and generate secrets, then set `DATABASE_URL`, `UPLOAD_DIR`, and `OLLAMA_URL` for your local services. The native executable reads process environment, not `.env` itself. Docker Compose loads `.env` automatically.
 

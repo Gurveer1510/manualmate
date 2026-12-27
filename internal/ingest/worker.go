@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -19,46 +20,79 @@ type Worker struct {
 	Store *store.Store
 	AI    *ai.Client
 	Gate  chan struct{}
+	wake  chan struct{}
+}
+
+func New(db *store.Store, client *ai.Client, gate chan struct{}) *Worker {
+	return &Worker{Store: db, AI: client, Gate: gate, wake: make(chan struct{}, 1)}
+}
+
+// Wake coalesces notifications. The database owns the durable queue.
+func (w *Worker) Wake() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (w *Worker) Run(ctx context.Context) {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
+	w.Wake()
 	for {
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return
+		case <-w.wake:
 		}
+		if err := w.drain(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("import queue unavailable", "error", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+				w.Wake()
+			}
+		}
+	}
+}
+
+func (w *Worker) drain(ctx context.Context) error {
+	// Render may briefly run two versions. Closing this dedicated session
+	// releases the import lock, including on cancellation.
+	pooled, err := w.Store.DB.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	session := pooled.Hijack()
+	defer session.Close(context.Background())
+	if _, err = session.Exec(ctx, "SELECT pg_advisory_lock(7712403)"); err != nil {
+		return err
+	}
+	if err = w.Store.Recover(ctx, w.AI.Config.EmbedModel); err != nil {
+		return err
+	}
+	for {
 		a, err := w.Store.Claim(ctx)
 		if errors.Is(err, store.ErrNotFound) {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				continue
-			}
+			return nil
 		}
 		if err != nil {
-			slog.Error("claim import", "error", err)
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				continue
-			}
+			return err
 		}
 		jobCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 		err = w.process(jobCtx, a)
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			slog.Error("import failed", "appliance", a.ID, "error", err)
-			w.Store.Fail(ctx, a.ID, err)
+			if err = w.Store.Fail(ctx, a.ID, err); err != nil {
+				return err
+			}
 		}
 	}
 }
 
 func (w *Worker) process(ctx context.Context, a domain.Appliance) error {
 	extractCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	pages, err := rag.Extract(extractCtx, a.Filepath, strings.EqualFold(filepath.Ext(a.Filepath), ".pdf"))
+	pages, err := w.extract(extractCtx, a)
 	cancel()
 	if err != nil {
 		return err
@@ -94,5 +128,18 @@ func (w *Worker) process(ctx context.Context, a domain.Appliance) error {
 			return err
 		}
 	}
+	a.EmbeddingModel = w.AI.Config.EmbedModel
 	return w.Store.Finish(ctx, a, chunks, len(pages))
+}
+
+func (w *Worker) extract(ctx context.Context, a domain.Appliance) ([]string, error) {
+	pdf := strings.EqualFold(filepath.Ext(a.Filename), ".pdf")
+	if a.Filepath != "" {
+		return rag.Extract(ctx, a.Filepath, pdf)
+	}
+	content, err := w.Store.ManualBytes(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	return rag.ExtractReader(ctx, bytes.NewReader(content), pdf)
 }

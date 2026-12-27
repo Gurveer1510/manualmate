@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -55,6 +56,29 @@ func (c *Client) post(ctx context.Context, url string, payload, out any, key str
 }
 
 func (c *Client) Embed(ctx context.Context, texts []string) ([][]float64, error) {
+	vectors, err := c.embedBatch(ctx, texts)
+	if err != nil {
+		return nil, err
+	}
+	return validateVectors(vectors, len(texts))
+}
+
+func (c *Client) embedBatch(ctx context.Context, texts []string) ([][]float64, error) {
+	if c.Config.EmbedProvider == "cloudflare" {
+		var out struct {
+			Success bool
+			Result  struct{ Data [][]float64 }
+		}
+		endpoint := "https://api.cloudflare.com/client/v4/accounts/" + url.PathEscape(c.Config.CloudflareAccountID) + "/ai/run/" + config.CloudflareModel
+		err := c.post(ctx, endpoint, map[string]any{"text": texts, "pooling": "mean"}, &out, c.Config.CloudflareToken)
+		if err != nil {
+			return nil, err
+		}
+		if !out.Success {
+			return nil, errors.New("Cloudflare could not generate embeddings")
+		}
+		return out.Result.Data, nil
+	}
 	var out struct {
 		Embeddings [][]float64 `json:"embeddings"`
 	}
@@ -62,15 +86,16 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float64, error)
 		"model": c.Config.EmbedModel, "input": texts, "truncate": false, "keep_alive": "30s",
 		"options": map[string]any{"num_thread": 1},
 	}, &out, "")
-	if err != nil {
-		return nil, err
-	}
-	if len(out.Embeddings) != len(texts) {
+	return out.Embeddings, err
+}
+
+func validateVectors(vectors [][]float64, count int) ([][]float64, error) {
+	if len(vectors) != count {
 		return nil, errors.New("embedding count mismatch")
 	}
-	for _, vector := range out.Embeddings {
+	for _, vector := range vectors {
 		if len(vector) != Dimensions {
-			return nil, fmt.Errorf("embedding dimension must be %d; reindex with the configured MiniLM model", Dimensions)
+			return nil, fmt.Errorf("embedding dimension must be %d", Dimensions)
 		}
 		var norm float64
 		for _, v := range vector {
@@ -83,7 +108,7 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float64, error)
 			return nil, errors.New("empty embedding")
 		}
 	}
-	return out.Embeddings, nil
+	return vectors, nil
 }
 
 type answer struct {

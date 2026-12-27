@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -26,7 +27,11 @@ func main() {
 func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		c := http.Client{Timeout: 3 * time.Second}
-		r, err := c.Get("http://127.0.0.1:8080/healthz")
+		_, port, err := net.SplitHostPort(config.Address())
+		if err != nil {
+			return err
+		}
+		r, err := c.Get("http://127.0.0.1:" + port + "/healthz")
 		if err != nil {
 			return err
 		}
@@ -36,12 +41,28 @@ func run() error {
 		}
 		return nil
 	}
+	if len(os.Args) > 1 && os.Args[1] == "migrate-originals" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		url := os.Getenv("DATABASE_URL")
+		if url == "" {
+			return errors.New("migrate-originals requires DATABASE_URL")
+		}
+		db, err := store.Open(ctx, url)
+		if err != nil {
+			return err
+		}
+		defer db.DB.Close()
+		return db.MigrateOriginals(ctx)
+	}
 	c, err := config.Load()
 	if err != nil {
 		return err
 	}
-	if err = os.MkdirAll(c.UploadDir, 0700); err != nil {
-		return err
+	if c.ManualStorage == "filesystem" {
+		if err = os.MkdirAll(c.UploadDir, 0700); err != nil {
+			return err
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -52,28 +73,12 @@ func run() error {
 		return err
 	}
 	defer db.DB.Close()
-	// A single process owns the import queue on this small deployment.
-	lock, err := db.DB.Acquire(ctx)
-	if err != nil {
-		return err
-	}
-	defer lock.Release()
-	var acquired bool
-	if err = lock.QueryRow(ctx, "SELECT pg_try_advisory_lock(7712403)").Scan(&acquired); err != nil {
-		return err
-	}
-	if !acquired {
-		return errors.New("another ManualMate instance is already using this database")
-	}
-	if err = db.Recover(ctx); err != nil {
-		return err
-	}
 	model := ai.New(c)
 	gate := make(chan struct{}, 1)
-	worker := &ingest.Worker{Store: db, AI: model, Gate: gate}
+	worker := ingest.New(db, model, gate)
 	workerDone := make(chan struct{})
 	go func() { defer close(workerDone); worker.Run(ctx) }()
-	app, err := httpapi.New(c, db, model, gate)
+	app, err := httpapi.New(c, db, model, gate, worker.Wake)
 	if err != nil {
 		stop()
 		<-workerDone
