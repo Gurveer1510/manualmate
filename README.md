@@ -12,10 +12,12 @@ For self-hosting, Go serves the frontend and API from one binary. Docker Compose
 - Durable ingestion queue, progress, retry, restart recovery, and automatic first chat.
 - Per-appliance chat histories, additional conversations, source excerpts, and physical PDF page links.
 - Page-preserving overlapping chunks, 384-dimensional embeddings, appliance-scoped vector + keyword retrieval, and grounded prompting.
-- Password-protected shared workspace, signed HttpOnly sessions, origin checks, bounded uploads, and private database/model ports.
+- Private user accounts, revocable HttpOnly sessions, origin checks, bounded uploads, and private database/model ports.
 - Docker Compose, optional Caddy HTTPS, memory/CPU limits, backups, tests, and CI.
 
-This is a **shared household workspace**. Everyone with its password sees the same appliances and chats. It does not implement independent user accounts or tenant isolation.
+**Create an account** with a unique username and a password of at least 12 characters. Usernames are case insensitive. Save your credentials in a password manager. There is no email recovery. Each account has its own library, original files, and conversations.
+
+**Upgrading an existing installation?** Choose **Sign in**, enter `owner` and use the existing `APP_PASSWORD`. Startup assigns the original library to this reserved account. Earlier sessions expire on upgrade. Other users can register independently. Anyone who knew the old shared password can still sign in as `owner` until you rotate it.
 
 ## Start on your computer or VPS
 
@@ -29,7 +31,7 @@ docker compose up -d --build
 docker compose logs -f models app
 ```
 
-Open **http://localhost:8080**, sign in with `APP_PASSWORD`, then click **Add appliance**. For a first test, upload `examples/coffee-machine.txt` and ask “How do I enable quiet mode?” The sample is fictional.
+Open **http://localhost:8080**, create an account or sign in as `owner` with `APP_PASSWORD`, then click **Add appliance**. For a first test, upload `examples/coffee-machine.txt` and ask “How do I enable quiet mode?” The sample is fictional.
 
 The first start downloads the models. The `models` container exits successfully after downloading; that is normal. The app waits for it before starting. Imports are processed one at a time. Keep the ingestion page open to see the new chat appear, or return later and open the appliance.
 
@@ -49,7 +51,7 @@ No Docker, WSL, or virtualization is required. Install Go 1.26.10+ and run this 
 .\scripts\setup-windows.ps1
 ```
 
-The setup script installs portable PostgreSQL 16, pgvector, Poppler, and a CPU-only Ollama build from conda-forge, generates `.env` if absent, downloads the two models, and starts the app. It does not install system services or change your system PATH. Open `http://localhost:8080` and use `APP_PASSWORD` from `.env`.
+The setup script installs portable PostgreSQL 16, pgvector, Poppler, and a CPU-only Ollama build from conda-forge, generates `.env` if absent, downloads the two models, and starts the app. It does not install system services or change your system PATH. Open `http://localhost:8080` and create an account or sign in as `owner` with `APP_PASSWORD` from `.env`.
 
 After setup, use these commands:
 
@@ -165,7 +167,7 @@ Caddy obtains and renews the certificate. If your other project already owns por
 
 To use an existing containerized proxy, join it to this Compose network and route to `app:8080`, or use an appropriate host-gateway configuration. `127.0.0.1` inside another container points at that container, not at your VPS host.
 
-Use a strong workspace password. `.env` contains secrets; keep permissions at `600` and never commit it. The setup script generates a URL-safe PostgreSQL password. If changing it manually, use URL-safe characters or encode it correctly in the connection string; changing `.env` alone does not rotate an existing PostgreSQL role's password.
+Use a strong owner password. `.env` contains secrets; keep permissions at `600` and never commit it. The setup script generates a URL-safe PostgreSQL password. If changing it manually, use URL-safe characters or encode it correctly in the connection string; changing `.env` alone does not rotate an existing PostgreSQL role's password.
 
 ## How the pipeline works
 
@@ -228,7 +230,7 @@ ollama pull qwen2.5:0.5b-instruct-q4_K_M
 go run ./cmd/manualmate
 ```
 
-Only one app instance may use a database at a time. A PostgreSQL advisory lock enforces this; it allows safe recovery of interrupted imports without coordinating multiple workers. Sessions expire after 12 hours. Sign-out clears the browser cookie; changing the password or session secret invalidates all sessions. Questions and answers are saved together only after generation succeeds. Requests canceled before the save do not leave orphaned user messages.
+Only one app instance may use a database at a time. A PostgreSQL advisory lock enforces this; it allows safe recovery of interrupted imports without coordinating multiple workers. Sessions expire after 12 hours. Sign-out revokes the session in PostgreSQL and clears the cookie. Changing APP_PASSWORD or SESSION_SECRET invalidates all sessions. Questions and answers are saved together only after generation succeeds. Requests canceled before the save do not leave orphaned user messages.
 
 ### Tests
 
@@ -250,11 +252,11 @@ Without that variable, integration tests are explicitly skipped. To include the 
 
 ### API surface
 
-All `/api` routes except login require the session cookie. Every mutation also requires `Origin` matching `APP_ORIGIN`.
+All `/api` routes except registration and login require the session cookie. Every mutation also requires `Origin` matching `APP_ORIGIN`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/api/login`, `/api/logout` | Workspace session |
+| POST | `/api/register`, `/api/login`, `/api/logout` | Personal account session |
 | GET | `/api/status` | Database availability + configured chat mode |
 | GET / POST | `/api/appliances` | Library / multipart upload |
 | DELETE | `/api/appliances/{id}` | Remove manual, vectors, chats |
@@ -294,6 +296,6 @@ Use the hosted override/public profile again as applicable. Database file paths 
 - Physical PDF page indexes may differ from printed page labels. Citations always use physical page numbers.
 - Generation is not streamed; the UI shows progress while the request completes. Reloading a chat retrieves saved history, with the most recent 200 messages displayed. The conversation selector displays the 100 most recent chats.
 - A small local model can hallucinate even with valid citations. Read the source, especially for maintenance or repair. There are no automatic appliance controls.
-- Limits and single-process locking suit a small shared workspace. Public multi-user SaaS would require individual identity, authorization, quotas, and broader operational hardening.
+- Registration is open. Each account has its own 100-appliance limit. All accounts share database capacity and AI quotas.
 
 See `docs/TESTING.md` for the verification record and deployment acceptance checklist.

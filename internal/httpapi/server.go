@@ -45,10 +45,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("POST /api/login", s.login)
-	mux.HandleFunc("POST /api/logout", s.protect(func(w http.ResponseWriter, r *http.Request) {
-		s.cookie(w, "", -1)
-		writeJSON(w, 200, map[string]bool{"ok": true})
-	}))
+	mux.HandleFunc("POST /api/register", s.register)
+	mux.HandleFunc("POST /api/logout", s.protect(s.logout))
 	mux.HandleFunc("GET /api/status", s.protect(s.status))
 	mux.HandleFunc("GET /api/appliances", s.protect(s.list))
 	mux.HandleFunc("POST /api/appliances", s.protect(s.upload))
@@ -80,16 +78,10 @@ func serverError(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
-	defer cancel()
-	if err := s.Store.DB.Ping(ctx); err != nil {
-		fail(w, 503, "Database is unavailable.")
-		return
-	}
-	writeJSON(w, 200, map[string]any{"provider": s.Config.Provider, "model": s.AI.ModelName(), "embedding_provider": s.Config.EmbedProvider, "embedding_model": s.Config.EmbedModel, "local": s.Config.Provider == "ollama"})
+	writeJSON(w, 200, map[string]any{"username": username(r), "provider": s.Config.Provider, "model": s.AI.ModelName(), "embedding_provider": s.Config.EmbedProvider, "embedding_model": s.Config.EmbedModel, "local": s.Config.Provider == "ollama"})
 }
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
-	a, err := s.Store.List(r.Context())
+	a, err := s.Store.List(r.Context(), username(r))
 	if err != nil {
 		serverError(w, err)
 		return
@@ -154,7 +146,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	if err = s.Store.Create(r.Context(), a, content); err != nil {
+	if err = s.Store.Create(r.Context(), username(r), a, content); err != nil {
 		if a.Filepath != "" {
 			os.Remove(a.Filepath)
 		}
@@ -162,7 +154,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.wakeWorker()
-	a, err = s.Store.Appliance(r.Context(), id)
+	a, err = s.Store.OwnedAppliance(r.Context(), username(r), id)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -182,7 +174,7 @@ func saveFile(path string, src io.Reader) error {
 	return err
 }
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
-	a, err := s.Store.Appliance(r.Context(), r.PathValue("id"))
+	a, err := s.Store.OwnedAppliance(r.Context(), username(r), r.PathValue("id"))
 	if err != nil {
 		serverError(w, err)
 		return
@@ -199,7 +191,7 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.Retry(r.Context(), r.PathValue("id")); err != nil {
+	if err := s.Store.Retry(r.Context(), username(r), r.PathValue("id")); err != nil {
 		fail(w, 409, "Only failed imports can be retried.")
 		return
 	}
@@ -207,7 +199,7 @@ func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 202, map[string]bool{"ok": true})
 }
 func (s *Server) manual(w http.ResponseWriter, r *http.Request) {
-	a, err := s.Store.Appliance(r.Context(), r.PathValue("id"))
+	a, err := s.Store.OwnedAppliance(r.Context(), username(r), r.PathValue("id"))
 	if err != nil {
 		serverError(w, err)
 		return
@@ -230,6 +222,10 @@ func (s *Server) manual(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, a.Filename, a.CreatedAt, bytes.NewReader(content))
 }
 func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.Store.OwnedAppliance(r.Context(), username(r), r.PathValue("id")); err != nil {
+		serverError(w, err)
+		return
+	}
 	c, err := s.Store.Chats(r.Context(), r.PathValue("id"))
 	if err != nil {
 		serverError(w, err)
@@ -238,7 +234,7 @@ func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, c)
 }
 func (s *Server) newChat(w http.ResponseWriter, r *http.Request) {
-	c, err := s.Store.NewChat(r.Context(), r.PathValue("id"))
+	c, err := s.Store.NewChat(r.Context(), username(r), r.PathValue("id"))
 	if err != nil {
 		serverError(w, err)
 		return
@@ -246,7 +242,7 @@ func (s *Server) newChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, c)
 }
 func (s *Server) messages(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.Store.Chat(r.Context(), r.PathValue("id")); err != nil {
+	if _, err := s.Store.OwnedChat(r.Context(), username(r), r.PathValue("id")); err != nil {
 		serverError(w, err)
 		return
 	}
@@ -273,12 +269,12 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 150*time.Second)
 	defer cancel()
-	chat, err := s.Store.Chat(ctx, r.PathValue("id"))
+	chat, err := s.Store.OwnedChat(ctx, username(r), r.PathValue("id"))
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	a, err := s.Store.Appliance(ctx, chat.ApplianceID)
+	a, err := s.Store.OwnedAppliance(ctx, username(r), chat.ApplianceID)
 	if err != nil {
 		serverError(w, err)
 		return

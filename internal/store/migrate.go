@@ -9,7 +9,7 @@ import (
 // MigrateOriginals copies legacy originals while their upload volume is mounted.
 // Each row commits separately so an interrupted copy can be resumed.
 func (s *Store) MigrateOriginals(ctx context.Context) error {
-	items, err := s.List(ctx)
+	items, err := s.List(ctx, "owner")
 	if err != nil {
 		return err
 	}

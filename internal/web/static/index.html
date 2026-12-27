@@ -10,8 +10,8 @@
     />
     <title>ManualMate — Your home, understood.</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/app.css" />
-    <script src="/app.js" defer></script>
+    <link rel="stylesheet" href="/app.css?v=accounts" />
+    <script src="/app.js?v=accounts" defer></script>
   </head>
   <body>
     <div id="boot" class="boot">
@@ -35,24 +35,24 @@
       </div>
       <div class="login-form-wrap">
         <form id="login-form">
-          <span class="eyebrow">WELCOME HOME</span>
-          <h2>Your manuals.<br />Your workspace.</h2>
-          <p class="muted">Enter your workspace password to get started.</p>
-          <label for="password">Workspace password</label
-          ><input
-            id="password"
-            type="password"
-            autocomplete="current-password"
-            required
-            maxlength="72"
-            placeholder="Enter your password"
-          />
+          <span class="eyebrow">MANUALMATE</span>
+          <h2 id="auth-title">Create your account</h2>
+          <p id="auth-copy" class="muted">Keep your manuals and chats in a private library.</p>
+          <label for="username">Username</label>
+          <input id="username" name="username" autocomplete="username"
+            autocapitalize="none" spellcheck="false" required minlength="3" maxlength="32"
+            placeholder="Choose a username"
+            title="Start with a letter or number. Use 3–32 letters, numbers, underscores or hyphens." />
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="new-password"
+            required minlength="12" maxlength="72" placeholder="At least 12 characters" />
           <p id="login-error" class="field-error" role="alert"></p>
           <button class="button primary" type="submit">
-            Open workspace <span aria-hidden="true">↗</span>
+            <span id="auth-submit">Create account</span><span aria-hidden="true">↗</span>
           </button>
           <p class="login-note">
-            Your password is set by the person hosting ManualMate.
+            <span id="auth-prompt">Already have an account?</span>
+            <button type="button" id="switch-auth">Sign in</button>
           </p>
         </form>
       </div>
@@ -84,7 +84,7 @@
           </div>
           <button id="logout" class="account">
             <span class="avatar">H</span
-            ><span>Home workspace<small>Sign out</small></span
+            ><span><span id="account-name"></span><small>Sign out</small></span
             ><span data-icon="logout"></span>
           </button>
         </div>
@@ -374,8 +374,8 @@
         <strong>Your workspace</strong>
         <p id="help-provider"></p>
         <p>
-          A shared household workspace: everyone with its password can see all
-          appliances and chats. It is not a separate account for each person.
+          Your library and chats belong to your account. Sign out before
+          someone else uses this browser.
         </p>
       </div>
     </dialog>

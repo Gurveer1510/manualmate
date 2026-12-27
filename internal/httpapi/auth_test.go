@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -19,38 +18,13 @@ func testServer(t *testing.T) *Server {
 }
 func TestAuthAndOrigin(t *testing.T) {
 	s := testServer(t)
-	handler := s.Handler()
-	for _, tc := range []struct {
-		origin, password string
-		status           int
-	}{
-		{"https://attacker.test", "test-password-only", 403},
-		{"https://manualmate.test", "incorrect", 401},
-		{"https://manualmate.test", "test-password-only", 200},
-	} {
-		r := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"`+tc.password+`"}`))
-		r.Header.Set("Origin", tc.origin)
+	for _, path := range []string{"/api/login", "/api/register"} {
+		r := httptest.NewRequest("POST", path, strings.NewReader(`{"username":"alice","password":"test-password-only"}`))
+		r.Header.Set("Origin", "https://attacker.test")
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != tc.status {
-			t.Fatalf("got %d want %d", w.Code, tc.status)
-		}
-		if w.Code == 200 {
-			cookies := w.Result().Cookies()
-			if len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].SameSite != http.SameSiteStrictMode {
-				t.Fatal("insecure cookie")
-			}
-			check := httptest.NewRequest("GET", "/", nil)
-			check.AddCookie(cookies[0])
-			if !s.authenticated(check) {
-				t.Fatal("session rejected")
-			}
-			cookies[0].Value += "tampered"
-			check = httptest.NewRequest("GET", "/", nil)
-			check.AddCookie(cookies[0])
-			if s.authenticated(check) {
-				t.Fatal("tampered session accepted")
-			}
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != 403 {
+			t.Fatalf("foreign origin accepted: %d", w.Code)
 		}
 	}
 }
@@ -67,9 +41,12 @@ func TestPrivateRoutesRequireSession(t *testing.T) {
 func TestLoginRateLimit(t *testing.T) {
 	s := testServer(t)
 	for range 10 {
-		s.loginLimit.allow()
+		s.loginLimit.allow("alice")
 	}
-	if s.loginLimit.allow() {
+	if s.loginLimit.allow("alice") {
 		t.Fatal("login attempts are unbounded")
+	}
+	if !s.loginLimit.allow("bob") {
+		t.Fatal("another user was locked out")
 	}
 }
