@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,14 +31,15 @@ type Server struct {
 	Gate         chan struct{}
 	passwordHash []byte
 	loginLimit   limiter
+	wakeWorker   func()
 }
 
-func New(c config.Config, db *store.Store, model *ai.Client, gate chan struct{}) (*Server, error) {
+func New(c config.Config, db *store.Store, model *ai.Client, gate chan struct{}, wakeWorker func()) (*Server, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(c.Password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, err
 	}
-	return &Server{Config: c, Store: db, AI: model, Gate: gate, passwordHash: hash}, nil
+	return &Server{Config: c, Store: db, AI: model, Gate: gate, passwordHash: hash, wakeWorker: wakeWorker}, nil
 }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -84,7 +86,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "Database is unavailable.")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"provider": s.Config.Provider, "model": s.AI.ModelName(), "embedding_model": s.Config.EmbedModel, "local": s.Config.Provider == "ollama"})
+	writeJSON(w, 200, map[string]any{"provider": s.Config.Provider, "model": s.AI.ModelName(), "embedding_provider": s.Config.EmbedProvider, "embedding_model": s.Config.EmbedModel, "local": s.Config.Provider == "ollama"})
 }
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	a, err := s.Store.List(r.Context())
@@ -140,31 +142,44 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	id := store.ID()
-	path := filepath.Join(s.Config.UploadDir, id+ext)
-	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	a := domain.Appliance{ID: id, Name: name, Model: model, Category: category, Filename: filepath.Base(header.Filename), EmbeddingModel: s.Config.EmbedModel}
+	var content []byte
+	if s.Config.ManualStorage == "postgres" {
+		content, err = io.ReadAll(file)
+	} else {
+		a.Filepath = filepath.Join(s.Config.UploadDir, id+ext)
+		err = saveFile(a.Filepath, file)
+	}
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	_, copyErr := io.Copy(out, file)
-	closeErr := out.Close()
-	if copyErr != nil || closeErr != nil {
-		os.Remove(path)
-		fail(w, 500, "Could not save this manual.")
-		return
-	}
-	a := domain.Appliance{ID: id, Name: name, Model: model, Category: category, Filename: filepath.Base(header.Filename), Filepath: path, EmbeddingModel: s.Config.EmbedModel}
-	if err = s.Store.Create(r.Context(), a); err != nil {
-		os.Remove(path)
+	if err = s.Store.Create(r.Context(), a, content); err != nil {
+		if a.Filepath != "" {
+			os.Remove(a.Filepath)
+		}
 		serverError(w, err)
 		return
 	}
+	s.wakeWorker()
 	a, err = s.Store.Appliance(r.Context(), id)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	writeJSON(w, 202, a)
+}
+func saveFile(path string, src io.Reader) error {
+	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, src)
+	err = errors.Join(copyErr, out.Close())
+	if err != nil {
+		os.Remove(path)
+	}
+	return err
 }
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	a, err := s.Store.Appliance(r.Context(), r.PathValue("id"))
@@ -176,8 +191,10 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	if err = os.Remove(a.Filepath); err != nil && !os.IsNotExist(err) {
-		slog.Error("remove manual file", "appliance", a.ID, "error", err)
+	if a.Filepath != "" {
+		if err = os.Remove(a.Filepath); err != nil && !os.IsNotExist(err) {
+			slog.Error("remove manual file", "appliance", a.ID, "error", err)
+		}
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
@@ -186,6 +203,7 @@ func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Only failed imports can be retried.")
 		return
 	}
+	s.wakeWorker()
 	writeJSON(w, 202, map[string]bool{"ok": true})
 }
 func (s *Server) manual(w http.ResponseWriter, r *http.Request) {
@@ -195,12 +213,21 @@ func (s *Server) manual(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": a.Filename}))
-	if strings.HasSuffix(a.Filepath, ".pdf") {
+	if strings.EqualFold(filepath.Ext(a.Filename), ".pdf") {
 		w.Header().Set("Content-Type", "application/pdf")
 	} else {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	}
-	http.ServeFile(w, r, a.Filepath)
+	if a.Filepath != "" {
+		http.ServeFile(w, r, a.Filepath)
+		return
+	}
+	content, err := s.Store.ManualBytes(r.Context(), a.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	http.ServeContent(w, r, a.Filename, a.CreatedAt, bytes.NewReader(content))
 }
 func (s *Server) chats(w http.ResponseWriter, r *http.Request) {
 	c, err := s.Store.Chats(r.Context(), r.PathValue("id"))
@@ -261,7 +288,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.EmbeddingModel != s.Config.EmbedModel {
-		fail(w, 409, "Embedding model changed. Remove and re-add this appliance to reindex its manual.")
+		fail(w, 409, "This manual is waiting to be indexed with the current embedding model.")
 		return
 	}
 	select {

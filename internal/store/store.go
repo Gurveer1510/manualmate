@@ -19,6 +19,9 @@ import (
 //go:embed schema.sql
 var schema string
 
+//go:embed migrations/001_manual_files.sql
+var manualFilesMigration string
+
 type Store struct{ DB *pgxpool.Pool }
 
 var ErrNotFound = pgx.ErrNoRows
@@ -51,12 +54,13 @@ func Open(ctx context.Context, url string) (*Store, error) {
 		p.Close()
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(7712401)"); err == nil {
-		_, err = tx.Exec(ctx, schema)
+		_, err = tx.Exec(ctx, schema+"\n"+manualFilesMigration)
 	}
 	if err == nil {
 		err = tx.Commit(ctx)
+	} else {
+		_ = tx.Rollback(ctx)
 	}
 	if err != nil {
 		p.Close()
@@ -90,7 +94,7 @@ func (s *Store) List(ctx context.Context) ([]domain.Appliance, error) {
 func (s *Store) Appliance(ctx context.Context, id string) (domain.Appliance, error) {
 	return scanAppliance(s.DB.QueryRow(ctx, "SELECT "+applianceColumns+" FROM appliances WHERE id=$1", id))
 }
-func (s *Store) Create(ctx context.Context, a domain.Appliance) error {
+func (s *Store) Create(ctx context.Context, a domain.Appliance, content []byte) error {
 	// Serialize the storage quota check with uploads.
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -111,7 +115,17 @@ func (s *Store) Create(ctx context.Context, a domain.Appliance) error {
 	if err != nil {
 		return err
 	}
+	if a.Filepath == "" {
+		if _, err = tx.Exec(ctx, "INSERT INTO manual_files(appliance_id,content) VALUES($1,$2)", a.ID, content); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
+}
+func (s *Store) ManualBytes(ctx context.Context, id string) ([]byte, error) {
+	var content []byte
+	err := s.DB.QueryRow(ctx, "SELECT content FROM manual_files WHERE appliance_id=$1", id).Scan(&content)
+	return content, err
 }
 func (s *Store) Delete(ctx context.Context, id string) error {
 	tag, err := s.DB.Exec(ctx, "DELETE FROM appliances WHERE id=$1", id)
@@ -127,8 +141,9 @@ func (s *Store) Retry(ctx context.Context, id string) error {
 	}
 	return err
 }
-func (s *Store) Recover(ctx context.Context) error {
-	_, err := s.DB.Exec(ctx, `UPDATE appliances SET status='queued',stage='Resuming after restart',progress=0 WHERE status='processing'`)
+func (s *Store) Recover(ctx context.Context, model string) error {
+	_, err := s.DB.Exec(ctx, `UPDATE appliances SET status='queued',stage='Waiting to reindex',progress=0
+		WHERE status='processing' OR (status='ready' AND embedding_model <> $1)`, model)
 	return err
 }
 func (s *Store) Claim(ctx context.Context) (domain.Appliance, error) {
@@ -141,8 +156,9 @@ func (s *Store) Progress(ctx context.Context, id, stage string, progress int) er
 	}
 	return err
 }
-func (s *Store) Fail(ctx context.Context, id string, err error) {
-	_, _ = s.DB.Exec(ctx, `UPDATE appliances SET status='failed',stage='Import needs attention',error=$2 WHERE id=$1 AND status='processing'`, id, err.Error())
+func (s *Store) Fail(ctx context.Context, id string, cause error) error {
+	_, err := s.DB.Exec(ctx, `UPDATE appliances SET status='failed',stage='Import needs attention',error=$2 WHERE id=$1 AND status='processing'`, id, cause.Error())
+	return err
 }
 func Vector(v []float64) string {
 	parts := make([]string, len(v))
@@ -173,7 +189,7 @@ func (s *Store) Finish(ctx context.Context, a domain.Appliance, chunks []domain.
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE appliances SET status='ready',stage='Ready to chat',progress=100,pages=$2,chunks=$3,error='' WHERE id=$1`, a.ID, pages, len(chunks))
+	_, err = tx.Exec(ctx, `UPDATE appliances SET status='ready',stage='Ready to chat',progress=100,pages=$2,chunks=$3,embedding_model=$4,error='' WHERE id=$1`, a.ID, pages, len(chunks), a.EmbeddingModel)
 	if err != nil {
 		return err
 	}

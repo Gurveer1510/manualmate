@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -26,11 +27,21 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 }
 
 func Extract(ctx context.Context, path string, pdf bool) ([]string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return ExtractReader(ctx, file, pdf)
+}
+
+func ExtractReader(ctx context.Context, src io.Reader, pdf bool) ([]string, error) {
 	var text []byte
 	if pdf {
 		out := &cappedBuffer{limit: MaxExtractedBytes}
 		stderr := &cappedBuffer{limit: 4096}
-		cmd := exec.CommandContext(ctx, "pdftotext", "-layout", "-enc", "UTF-8", "-f", "1", "-l", "301", path, "-")
+		cmd := exec.CommandContext(ctx, "pdftotext", "-layout", "-enc", "UTF-8", "-f", "1", "-l", "301", "-", "-")
+		cmd.Stdin = src
 		cmd.Stdout, cmd.Stderr = out, stderr
 		if err := cmd.Run(); err != nil {
 			return nil, fmt.Errorf("PDF extraction failed; use an unlocked, text-based PDF: %w", err)
@@ -38,7 +49,7 @@ func Extract(ctx context.Context, path string, pdf bool) ([]string, error) {
 		text = out.data
 	} else {
 		var err error
-		text, err = os.ReadFile(path)
+		text, err = io.ReadAll(io.LimitReader(src, MaxExtractedBytes+1))
 		if err != nil {
 			return nil, err
 		}

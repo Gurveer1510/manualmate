@@ -15,6 +15,10 @@ Not verified here: the complete Docker stack (the local Docker engine was unavai
 
 ## Automated checks
 
+The Render and Pages update was tested with native PostgreSQL 16, pgvector and Poppler. The integration suite covers filesystem and database uploads, migration of an existing original, indexing with mocked Workers AI and Groq responses, reindexing after a model change, and a citation on page two of a PDF. Set `TEST_DATABASE_URL` to a disposable PostgreSQL database and put `pdftotext` on PATH to include the PDF case.
+
+A local check with the compiled Pages Function in workerd also exercised sign-in, rejected origins, multipart upload, chat, backend restart, PDF range reads and sign-out. For live provider and custom-domain checks, follow the [deployment guide](render-pages.md).
+
 Run `go test ./...`, `go vet ./...`, and `node --check internal/web/static/app.js`.
 
 Unit tests use fake model HTTP responses. They validate requests, decoding, limits, and source mapping; they do not measure answer quality. `TestDatabaseLifecycle` and `TestApplianceUploadToChat` require `TEST_DATABASE_URL` and otherwise report a skip. CI supplies a native pgvector database; its first run has not been observed here.

@@ -100,14 +100,18 @@ async function start() {
     $("#login").hidden = true;
     $("#boot").hidden = true;
     $("#app").hidden = false;
+    const cloudEmbeddings = state.status.embedding_provider === "cloudflare";
+    const local = state.status.local && !cloudEmbeddings;
     $("#provider-badge").innerHTML =
-      `<span class="status-dot"></span>${state.status.local ? "Local intelligence" : "Hosted intelligence"}`;
-    $("#privacy-note").textContent = state.status.local
-      ? "Stored on your server. Answers generated locally."
-      : "Stored on your server. Questions and relevant passages go to your chat provider.";
-    $("#help-provider").textContent = state.status.local
-      ? `Chat runs locally with ${state.status.model}. Embeddings use ${state.status.embedding_model}. No API credits needed.`
-      : `Chat uses ${state.status.provider} (${state.status.model}). Questions and retrieved passages are sent to this provider. Embeddings stay local. Free API limits and availability depend on your account.`;
+      `<span class="status-dot"></span>${local ? "Local intelligence" : "Hosted intelligence"}`;
+    const embeddings = cloudEmbeddings
+      ? "Cloudflare receives manual passages and search queries for indexing and retrieval."
+      : "Embeddings are generated locally.";
+    const chat = state.status.local
+      ? `Chat runs locally with ${state.status.model}.`
+      : `${state.status.provider} receives your question and retrieved passages to answer with ${state.status.model}.`;
+    $("#privacy-note").textContent = cloudEmbeddings ? embeddings : chat;
+    $("#help-provider").textContent = `${embeddings} ${chat}`;
     await refresh();
     const id = new URLSearchParams(location.hash.slice(1)).get("appliance");
     if (id && state.appliances.some((a) => a.id === id))
